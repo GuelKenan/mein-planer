@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mein Planer</title>
 <link rel="manifest" href="manifest.webmanifest">
+<script src="js/themes.js"></script>
 <meta name="theme-color" content="#e9e9ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -198,7 +199,7 @@ nav.tabs button[aria-selected=true]{background:var(--pill);color:var(--pillink)}
 <style>
 .ov{position:fixed;inset:0;background:rgba(10,10,12,.35);display:none;place-items:center;padding:16px;z-index:50;backdrop-filter:blur(3px)}
 .ov.on{display:grid}
-.dlg{width:min(460px,100%);max-height:90vh;overflow:auto;background:light-dark(#fff,#202226);border-radius:22px;padding:20px;box-shadow:0 30px 60px -20px rgba(0,0,0,.4)}
+.dlg{width:min(460px,100%);max-height:90vh;overflow:auto;background:var(--dlg,light-dark(#fff,#202226));border-radius:22px;padding:20px;box-shadow:0 30px 60px -20px rgba(0,0,0,.4)}
 .dlg h3{margin:0 0 14px;font-size:18px}
 .fld{display:grid;gap:4px;margin-bottom:12px;font-size:13px;font-weight:600;color:var(--mute)}
 .fld input,.fld select,.fld textarea{font-size:16px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-weight:500;width:100%}
@@ -211,7 +212,7 @@ nav.tabs button[aria-selected=true]{background:var(--pill);color:var(--pillink)}
 .wd button[aria-pressed=true]{background:var(--pill);color:var(--pillink)}
 .tpl{border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px;display:grid;gap:8px}
 .tpl input{font-size:16px;font-weight:700;border:0;background:none;padding:2px 0;width:100%}
-.menu{position:fixed;z-index:60;background:light-dark(#fff,#26282c);border-radius:14px;box-shadow:0 16px 40px -12px rgba(0,0,0,.35);padding:6px;display:none;min-width:150px}
+.menu{position:fixed;z-index:60;background:var(--dlg,light-dark(#fff,#26282c));border-radius:14px;box-shadow:0 16px 40px -12px rgba(0,0,0,.35);padding:6px;display:none;min-width:150px}
 .menu.on{display:grid}
 .menu button{text-align:left;padding:10px 12px;border-radius:10px;font-weight:600;font-size:14px;min-height:40px}
 .menu button:hover{background:var(--soft)}
@@ -488,6 +489,7 @@ setInterval(()=>{if(!ov.classList.contains('on'))render()},60000);
   await Backend.start(()=>{if(!ov.classList.contains('on'))render()});
   const s=await Store.load('settings');
   await Promise.all(['events','routines'].map(id=>Store.load(id)));
+  if(s&&s.theme&&window.Themes&&s.theme!==Themes.current)Themes.apply(s.theme);
   S=s?{...clone(DEFAULTS),...s}:clone(DEFAULTS);
   await loadWeek();
   render();
