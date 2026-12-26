@@ -141,11 +141,12 @@ function parseShortcut(text) {
     const m = raw.trim().match(/^([a-zäöüß]+)\s*[=:]\s*(.+)$/i); if (!m) continue;
     const k = m[1].toLowerCase(), v = m[2].trim();
     if (k === 'datum') out.date = P.FinParse.toKey(v);
-    else if (k === 'schritte') { const n = Math.round(parseFloat(v.replace(/\./g, '').replace(',', '.'))); if (isFinite(n) && n >= 0 && n < 200000) out.steps = n; }
+    else if (k === 'schritte') { const n = Math.round(parseFloat(v.replace(/[\s\u00a0\u202f.]/g, '').replace(',', '.'))); if (isFinite(n) && n >= 0 && n < 200000) out.steps = n; }
     else if (k === 'schlaf') { let h; const t = v.match(/^(\d+):(\d{2})/); if (t) h = +t[1] + +t[2] / 60; else h = parseFloat(v.replace(',', '.')); if (/min/i.test(v)) h /= 60; if (isFinite(h) && h >= 0 && h <= 24) out.sleep = Math.round(h * 10) / 10; }
-    else if (k === 'wasser') { let n = parseFloat(v.replace(',', '.')); if (/ml/i.test(v) || n > 20) n = n / 250; else if (/\bl\b|liter/i.test(v)) n = n * 4; if (isFinite(n) && n >= 0) out.water = Math.min(30, Math.round(n)); }
+    else if (k === 'wasser') { let n = parseFloat(v.replace(/[\s\u00a0\u202f]/g, '').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(',', '.')); if (/ml/i.test(v) || n > 20) n = n / 250; else if (/\bl\b|liter/i.test(v)) n = n * 4; if (isFinite(n) && n >= 0) out.water = Math.min(30, Math.round(n)); }
     else if (k === 'termin') { const [d, t, ...title] = v.split(';'); const dk = P.FinParse.toKey((d || '').trim()); const tm = (t || '').trim().match(/^(\d{1,2}):(\d{2})/);
-      if (dk && title.join(';').trim()) out.events.push({ date: dk, time: tm ? tm[1].padStart(2, '0') + ':' + tm[2] : '', title: title.join(';').trim().slice(0, 120) }); }
+      const hhmm = tm ? tm[1].padStart(2, '0') + ':' + tm[2] : ''; // 00:00 liefert iOS bei ganztägigen Terminen
+      if (dk && title.join(';').trim()) out.events.push({ date: dk, time: hhmm === '00:00' ? '' : hhmm, title: title.join(';').trim().slice(0, 120) }); }
   }
   return out;
 }

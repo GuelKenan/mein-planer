@@ -11,4 +11,7 @@ assert((await p.textContent('#banner')).includes('Vom iPhone übernommen'), 'Rü
 assert(!(await p.evaluate(() => location.search)), 'Parameter aus der Adresse entfernt');
 assert(await p.getAttribute('#habList .it:first-child .ck', 'aria-checked') === 'true', '10.000 Schritte abgehakt');
 await settle(p); assert(srv.rows.has('d' + k), 'gespeichert');
+// Formate, wie sie die iPhone-Kurzbefehle tatsächlich liefern (deutsches Zahlenformat, Einheiten, ganztägig)
+const r = await p.evaluate(() => { const f = window.__planer.parseShortcut; return [f('PLANER|schritte=8.432|wasser=1.500 ml|schlaf=7,5').steps, f('PLANER|wasser=1.500 ml').water, f('PLANER|wasser=1500ml').water, f('PLANER|schritte=12 345').steps, f('PLANER|wasser=1,5 l').water, f('PLANER|termin=2026-12-24;00:00;Heiligabend').events[0].time, f('PLANER|termin=2026-12-24;09:05;Arzt').events[0].time]; });
+assert(JSON.stringify(r) === JSON.stringify([8432, 6, 6, 12345, 6, '', '09:05']), 'iPhone-Formate: ' + JSON.stringify(r));
 assert(errs.length === 0, 'JS-Fehler ' + errs); await b.close(); console.log('url shortcut verification passed');
