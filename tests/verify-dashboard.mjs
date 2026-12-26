@@ -1,0 +1,26 @@
+import { open, assert, reopen } from './_h.mjs';
+const { b, p, errs } = await open();
+// zwei echte Tage: heute und vorgestern
+await p.click('[data-water="6"]'); await p.click('[data-mood="gut"]'); await p.click('[data-energy="4"]'); await p.click('#habList .it:first-child .ck');
+const k2 = await p.evaluate(() => { const P = window.__planer; return P.keyOf(P.addDays(new Date(), -2)); });
+await p.evaluate(async k => { const P = window.__planer; await P.Store.load(P.dayId(k)); P.sel = k; P.render(); }, k2);
+await p.click('[data-water="2"]'); await p.click('[data-mood="schwer"]'); await p.click('[data-energy="2"]');
+await p.waitForTimeout(400); await reopen(p);
+await p.click('nav.tabs button:has-text("Auswertung")'); await p.waitForSelector('.tiles', { timeout: 15000 });
+const t = await p.innerText('.tiles');
+assert(t.includes('2 von 30 Tagen erfasst'), 'nur echte Tage: ' + t);
+assert(/Ø Energie\s*3\b/.test(t.replace(/\s+/g, ' ')), 'Ø Energie 3 (4 und 2): ' + t);
+assert(/Ø Wasser\s*4\b/.test(t.replace(/\s+/g, ' ')), 'Ø Wasser 4 (6 und 2)');
+assert(/Ø Stimmung\s*Normal/.test(t.replace(/\s+/g, ' ')), 'Ø Stimmung (4+1)/2=2,5 → gerundet Normal? ' + t);
+const bars = await p.$$eval('[data-chart="water"] path.b', x => x.length); assert(bars === 2, 'zwei Wasser-Balken, nicht 30: ' + bars);
+const lows = await p.$$eval('[data-chart="mood"] path.b.lo', x => x.length); assert(lows === 1, 'Depri-Tag markiert');
+assert((await p.textContent('.hab')).includes('50 %'), 'Gewohnheit 1 von 2 Tagen');
+await p.click('[data-a-r="7"]'); await p.waitForSelector('[data-a-r="7"][aria-pressed=true]'); await p.waitForSelector('.tiles');
+assert((await p.textContent('.tiles')).includes('von 7 Tagen'), 'Zeitraum 7');
+const sb = await (await p.$('[data-chart="water"] svg')).boundingBox(); await p.mouse.move(sb.x + sb.width - 10, sb.y + 60); await p.waitForTimeout(100);
+assert(/: 6 Gläser/.test(await p.textContent('[data-chart="water"] .tip')), 'Tooltip zeigt Wert: ' + await p.textContent('[data-chart="water"] .tip'));
+await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(200);
+assert(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'mobil kein seitliches Scrollen');
+await p.screenshot({ path: '/home/claude/planer/tests/shot-dash-390.png', fullPage: true }); await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(200);
+await p.screenshot({ path: '/home/claude/planer/tests/shot-dash-1440.png', fullPage: true });
+assert(errs.length === 0, 'JS-Fehler ' + errs); await b.close(); console.log('dashboard verification passed');

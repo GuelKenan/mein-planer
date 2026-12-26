@@ -1,0 +1,18 @@
+import { open, assert, reopen } from './_h.mjs';
+const { b, p, errs } = await open();
+await p.click('nav.tabs button:has-text("Kalender")');
+const today = await p.evaluate(() => window.__planer.keyOf(new Date()));
+const d = new Date(); d.setDate(d.getDate() + 2); const k2 = await p.evaluate(t => window.__planer.keyOf(new Date(t)), d.getTime());
+await p.click(`[data-k-day="${k2}"]`); await p.click('[data-k-evadd]');
+await p.fill('input[name=title]', 'Zahnarzt TEST'); await p.fill('input[name=time]', '10:30'); await p.click('#f .btn.pri');
+assert((await p.textContent(`[data-k-day="${k2}"]`)).includes('Zahnarzt TEST'), 'Termin im Monat');
+await p.click('[data-k-ev]'); await p.click('#menu button:has-text("Bearbeiten")'); await p.fill('input[name=title]', 'Zahnarzt NEU'); await p.click('#f .btn.pri');
+assert((await p.textContent('#view-other')).includes('Zahnarzt NEU'), 'bearbeiten');
+await p.click('[data-k-cal="1"]'); await p.click('[data-k-cal="-1"]');
+await p.waitForTimeout(400); await reopen(p); await p.click('nav.tabs button:has-text("Heute")');
+assert((await p.textContent('#soonList')).includes('Zahnarzt NEU'), 'Demnächst bei Heute');
+const ics = await p.evaluate(() => window.__planer.ics(window.__planer.Store.cache.events.items));
+assert(/BEGIN:VCALENDAR[\s\S]*DTSTART;TZID=Europe\/Berlin:\d{8}T103000[\s\S]*DTEND;TZID=Europe\/Berlin:\d{8}T113000[\s\S]*SUMMARY:Zahnarzt NEU[\s\S]*END:VCALENDAR/.test(ics), 'ICS ' + ics);
+await p.click('nav.tabs button:has-text("Kalender")'); await p.click(`[data-k-day="${k2}"]`); await p.click('[data-k-ev]'); await p.click('#menu button:has-text("Löschen")');
+assert(!(await p.textContent('#view-other')).includes('Zahnarzt NEU'), 'löschen');
+assert(errs.length === 0, 'JS-Fehler ' + errs); await b.close(); console.log('calendar verification passed');

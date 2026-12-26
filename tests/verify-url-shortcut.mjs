@@ -1,0 +1,14 @@
+import { makeServer, device, assert, URL_, settle } from './_h.mjs';
+const srv = makeServer(); const { b, p, errs } = await device(srv);
+const e1 = await p.evaluate(() => { const P = window.__planer; return P.keyOf(P.addDays(new Date(), 1)); });
+await p.goto(URL_ + `?schritte=12345&wasser=1500ml&schlaf=7%2C5&termin=${e1}%3B09%3A15%3BVorlesung%20Statistik`);
+await p.waitForFunction(() => window.__planer?.S); await p.waitForTimeout(800);
+const k = await p.evaluate(() => window.__planer.keyOf(new Date()));
+const d = await p.evaluate(k => window.__planer.Store.cache['d' + k], k);
+assert(d && d.health.steps === 12345 && d.health.sleep === 7.5 && d.water === 6, 'Werte aus Link ' + JSON.stringify(d && d.health));
+assert((await p.textContent('#soonList')).includes('Vorlesung Statistik'), 'Termin aus Link');
+assert((await p.textContent('#banner')).includes('Vom iPhone übernommen'), 'Rückmeldung');
+assert(!(await p.evaluate(() => location.search)), 'Parameter aus der Adresse entfernt');
+assert(await p.getAttribute('#habList .it:first-child .ck', 'aria-checked') === 'true', '10.000 Schritte abgehakt');
+await settle(p); assert(srv.rows.has('d' + k), 'gespeichert');
+assert(errs.length === 0, 'JS-Fehler ' + errs); await b.close(); console.log('url shortcut verification passed');

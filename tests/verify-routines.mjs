@@ -1,0 +1,21 @@
+import { open, assert, reopen } from './_h.mjs';
+const { b, p, errs } = await open();
+await p.click('nav.tabs button:has-text("Routinen")'); await p.click('[data-k-rnew]');
+await p.fill('input[name=name]', 'Morgenroutine'); await p.fill('textarea[name=steps]', 'Wasser trinken\nGesicht waschen\nDehnen');
+await p.click('#f .btn.pri');
+assert((await p.textContent('#view-other')).includes('Gesicht waschen'), 'Routine angelegt');
+const s0 = await p.evaluate(() => window.__planer.stats(window.__planer.getDay(window.__planer.sel)));
+assert(s0.r === 3, 'zählt im Tagesfortschritt: ' + s0.r);
+await p.click('[aria-label="Dehnen abhaken"]');
+await p.click('nav.tabs button:has-text("Heute")');
+assert(!(await p.isHidden('#rtCard')) && (await p.textContent('#rtList')).includes('1/3'), 'Routine bei Heute 1/3');
+await p.click('#rtList [aria-label="Wasser trinken abhaken"]');
+assert((await p.textContent('#legend')).includes('Routinen 2/3'), 'Legende');
+// Wochentag abwählen -> heute nicht dran
+await p.click('nav.tabs button:has-text("Routinen")'); await p.click('[data-k-rm]'); await p.click('#menu button:has-text("Bearbeiten")');
+const dow = await p.evaluate(() => window.__planer.parseKey(window.__planer.sel).getDay());
+await p.click(`[data-rd="${dow}"]`); await p.click('#f .btn.pri');
+assert((await p.textContent('#view-other')).includes('heute nicht dran'), 'Wochentag wirkt');
+await p.waitForTimeout(400); await reopen(p);
+assert((await p.isHidden('#rtCard')), 'bei Heute ausgeblendet');
+assert(errs.length === 0, 'JS-Fehler ' + errs); await b.close(); console.log('routines verification passed');

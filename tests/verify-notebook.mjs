@@ -1,0 +1,22 @@
+import { open, assert, reopen } from './_h.mjs';
+const { b, p, errs } = await open();
+await p.click('nav.tabs button:has-text("Notizbuch")'); await p.click('[data-k-nnew]');
+await p.fill('#nttl', 'Content-Ideen'); await p.click('#ned');
+await p.click('[data-k-cmd="h1"]'); await p.keyboard.type('Ideen'); await p.keyboard.press('Enter');
+await p.click('[data-k-cmd="p"]'); await p.click('[data-k-cmd="bold"]'); await p.keyboard.type('Fett'); await p.click('[data-k-cmd="bold"]'); await p.keyboard.press('Enter');
+await p.click('[data-k-cmd="cl"]'); await p.keyboard.type('Video drehen');
+const html = await p.innerHTML('#ned');
+assert(/<h1>Ideen<\/h1>/.test(html) && /<b>Fett<\/b>|<strong>Fett<\/strong>/.test(html) && /<ul class="cl"><li>Video drehen/.test(html), 'Formatierung: ' + html);
+const li = await p.$('#ned ul.cl li'); const bx = await li.boundingBox(); await p.mouse.click(bx.x + 8, bx.y + 10);
+assert(await p.evaluate(() => document.querySelector('#ned ul.cl li').classList.contains('on')), 'Checkliste abhaken');
+await p.click('h1.tabhead, .tabhead h1'); await p.waitForTimeout(900);
+await p.click('[data-k-nnew]'); await p.fill('#nttl', 'Zweite'); await p.click('#ned'); await p.keyboard.type('xyz'); await p.click('.tabhead h1'); await p.waitForTimeout(900);
+await reopen(p); await p.click('nav.tabs button:has-text("Notizbuch")'); await p.waitForSelector('.pg');
+const titles = await p.$$eval('.pg', x => x.map(y => y.textContent));
+assert(titles.some(t => t.includes('Content-Ideen')) && titles.some(t => t.includes('Zweite')), 'Seiten gespeichert ' + titles);
+await p.click('.pg:has-text("Content-Ideen")'); await p.waitForTimeout(300);
+const h2 = await p.innerHTML('#ned'); assert(h2.includes('Video drehen') && /class="on"/.test(h2), 'Inhalt nach Neuladen ' + h2);
+// Sicherheit: eingeschleustes HTML wird entfernt
+const cl = await p.evaluate(() => window.__planer.cleanHtml('<img src=x onerror="alert(1)"><b onclick="x()">a</b><script>1</script><a href="javascript:1">l</a>'));
+assert(!/img|onerror|onclick|script|href/.test(cl) && cl.includes('<b>a</b>'), 'Sanitizer ' + cl);
+assert(errs.length === 0, 'JS-Fehler ' + errs); await b.close(); console.log('notebook verification passed');

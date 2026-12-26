@@ -1,0 +1,10 @@
+import { open, assert } from './_h.mjs';
+const { b, p, errs } = await open();
+const tabs = await p.$$eval('nav.tabs button[data-tab]', bs => bs.map(x => x.textContent.trim()));
+assert(JSON.stringify(tabs) === JSON.stringify(['Heute','Kalender','Einkauf','Routinen','Notizbuch','Finanzen','Regeln','Auswertung']), 'tabs ' + tabs);
+const txt = await p.evaluate(() => document.body.innerText);
+for (const en of ['Skin', 'Hair', 'Groceries', 'Notebook', 'Today', 'Schedule', 'Habits', 'Coming up', 'Good ']) assert(!txt.includes(en), 'englischer Text: ' + en);
+assert(/Guten (Morgen|Tag|Abend)|Gute Nacht/.test(txt) && txt.includes('Kenan'), 'Begrüßung');
+assert(await p.getAttribute('html', 'lang') === 'de', 'lang');
+assert(errs.length === 0, 'JS-Fehler ' + errs);
+await b.close(); console.log('structure verification passed');

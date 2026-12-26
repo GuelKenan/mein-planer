@@ -1,0 +1,13 @@
+import { open, assert } from './_h.mjs';
+const { b, p, errs } = await open();
+const pct = async () => parseInt(await p.textContent('#pct'));
+const count = async () => p.evaluate(() => { const P = window.__planer, d = P.getDay(document.querySelector('.day[aria-pressed=true]').dataset.day); return P.stats(d); });
+let s = await count(); assert(s.all === s.p + s.t + s.h && s.all > 0, 'Gesamt');
+assert(await pct() === 0, 'Start 0%');
+await p.click('#planList .it:first-child .ck'); await p.click('#trkList .it:first-child .ck'); await p.click('#habList .it:first-child .ck');
+s = await count(); assert(s.done === 3, 'drei erledigt');
+assert(await pct() === Math.round(300 / s.all), 'Prozent = 3/' + s.all);
+assert((await p.textContent('#legend')).includes(`3 von ${s.all}`), 'Legende');
+await p.click('#trkList .it:first-child .ck'); assert(await pct() === Math.round(200 / s.all), 'zurücknehmen');
+assert(errs.length === 0, 'JS-Fehler ' + errs);
+await b.close(); console.log('progress verification passed');
