@@ -1,0 +1,4 @@
+tests/fixtures/real-*
+tests/shot-*.png
+node_modules/
+.DS_Store
