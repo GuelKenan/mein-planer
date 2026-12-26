@@ -62,7 +62,7 @@ P.accountMenu = btn => P.showMenu(btn, [
 ]);
 
 /* Offline-Cache: nur auf echtem https bzw. localhost */
-if ('serviceWorker' in navigator && /^https:|^http:\/\/(localhost|127\.)/.test(location.href) && !window.__sbFactory) {
+if ('serviceWorker' in navigator && /^https:|^http:\/\/(localhost|127\.)/.test(location.href)) {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 

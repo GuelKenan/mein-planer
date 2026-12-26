@@ -1,6 +1,8 @@
 // Offline weiterarbeiten, nach dem Neuladen offline öffnen, später automatisch hochladen
 import { makeServer, device, assert, reopen, settle } from './_h.mjs';
 const srv = makeServer(); const { b, ctx, p, errs } = await device(srv);
+// Offline-Speicher (Service Worker) muss bereit sein – wie nach dem ersten Besuch im echten Browser
+await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(async () => (await caches.keys()).length > 0 && (await (await caches.open((await caches.keys())[0])).keys()).length > 15, null, { timeout: 20000 });
 await p.click('[data-water="2"]'); await settle(p);
 await ctx.setOffline(true); srv.offline.add(ctx);
 await p.click('[data-water="4"]'); await p.click('#addPlan'); await p.fill('input[name=title]', 'Offline-Eintrag'); await p.click('#f .btn.pri'); await p.waitForTimeout(700);

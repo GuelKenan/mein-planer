@@ -5,7 +5,15 @@ import path from 'path'; import fs from 'fs'; import { fileURLToPath } from 'url
 const require = createRequire(process.env.PLAYWRIGHT_REQUIRE || '/opt/npm-tools/node_modules/');
 const { chromium } = require('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const URL_ = 'file://' + path.resolve(here, '../index.html');
+import http from 'http';
+// kleiner Webserver für den Planer (wie GitHub Pages, aber lokal), damit sich Speicher & Co. wie im echten Browser verhalten
+const root = path.resolve(here, '..');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.css': 'text/css' };
+const server = http.createServer((req, res) => { const u = decodeURIComponent(new URL(req.url, 'http://x').pathname); const f = path.join(root, u.endsWith('/') ? u + 'index.html' : u);
+  if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); });
+await new Promise(r => server.listen(0, '127.0.0.1', r)); server.unref();
+export const URL_ = `http://127.0.0.1:${server.address().port}/index.html`;
 export const FIX = f => path.join(here, 'fixtures', f);
 export const PW = 'mein geheimer satz 42';
 export const bytes = f => [...fs.readFileSync(f)];
@@ -75,7 +83,7 @@ export async function device(srv, { w = 1440, h = 900, login = true, setup = tru
   const ctx = await b.newContext({ viewport: { width: w, height: h } });
   const p = await ctx.newPage(); const errs = [], reqs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('request', r => { const u = r.url(); if (!/^(file|data|blob):/.test(u)) reqs.push({ url: u, method: r.method(), body: r.postData() }); });
+  p.on('request', r => { const u = r.url(); if (!/^(file|data|blob):|^http:\/\/127\.0\.0\.1:/.test(u)) reqs.push({ url: u, method: r.method(), body: r.postData() }); });
   await p.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
   await srv.attach(ctx);
   if (login) await ctx.addInitScript(() => { if (!localStorage.getItem('fake-session') && !localStorage.getItem('fake-logged-out')) localStorage.setItem('fake-session', JSON.stringify({ user: { id: 'u1', email: 'kenan@example.org' } })); });
