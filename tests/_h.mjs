@@ -41,7 +41,10 @@ export function makeServer() {
       window.__sbFactory = () => ({
         auth: {
           getSession: async () => ({ data: { session: sess() } }),
-          signInWithOtp: async ({ email }) => { localStorage.setItem('fake-otp-email', email); return { error: null }; },
+          signUp: async ({ email, password }) => { const u = JSON.parse(localStorage.getItem('fake-users') || '{}'); if (u[email]) return { data: {}, error: { message: 'User already registered' } };
+            u[email] = password; localStorage.setItem('fake-users', JSON.stringify(u)); const s = { user: { id: 'u1', email } }; localStorage.setItem('fake-session', JSON.stringify(s)); return { data: { session: s }, error: null }; },
+          signInWithPassword: async ({ email, password }) => { const u = JSON.parse(localStorage.getItem('fake-users') || '{}'); if (u[email] !== password) return { data: {}, error: { message: 'Invalid login credentials' } };
+            const s = { user: { id: 'u1', email } }; localStorage.setItem('fake-session', JSON.stringify(s)); return { data: { session: s }, error: null }; },
           setSession: async ({ access_token }) => { if (access_token !== 'AT') return { data: {}, error: { message: 'bad' } }; const s = { user: { id: 'u1', email: 'kenan@example.org' } }; localStorage.setItem('fake-session', JSON.stringify(s)); return { data: { session: s }, error: null }; },
           verifyOtp: async ({ email, token, token_hash }) => {
             if (token !== '123456' && token_hash !== 'pkce_ok_hash') return { data: {}, error: { message: 'Token has expired or is invalid' } };

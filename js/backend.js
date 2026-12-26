@@ -43,37 +43,31 @@ window.Backend = (() => {
   const err = t => { const e = $('#gerr'); if (e) e.textContent = t; };
   const busy = (f, on, label) => { const b = f.querySelector('button[type=submit],button:not([type])'); if (b) { b.disabled = on; if (label) b.textContent = label; } };
 
-  function askEmail() {
+  // Anmeldung mit E-Mail + Login-Passwort (kein Mail-Link: manche Anbieter wie web.de "verbrauchen" Links beim Vorab-Prüfen).
+  // Das Login-Passwort schützt nur den Zugang; die Daten verschlüsselt das separate Planer-Passwort.
+  function askLogin(mode = 'login') {
     return new Promise(done => {
-      const g = gate(`<h1>Mein Planer</h1><p class="gsub">Melde dich mit deiner E-Mail an. Du bekommst einen Anmelde-Link.</p>
-        <form id="gform"><label class="fld">E-Mail<input type="email" name="email" autocomplete="email" required value="${esc(localStorage.getItem('mp:lastEmail') || '')}"></label><div class="err" id="gerr" role="alert"></div><button class="btn pri" style="width:100%">Link anfordern</button></form>`);
-      g.querySelector('#gform').onsubmit = async e => { e.preventDefault(); const f = e.target, email = f.email.value.trim(); busy(f, true, 'Wird gesendet …'); err('');
-        const { error } = await S.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-        if (error) { busy(f, false, 'Link anfordern'); err(/rate|seconds|limit/i.test(error.message) ? 'Zu viele Versuche. Bitte in ein paar Minuten noch einmal.' : 'Senden fehlgeschlagen: ' + error.message); return; }
-        try { localStorage.setItem('mp:lastEmail', email); } catch (x) {} done(askCode(email)); };
-    });
-  }
-  function askCode(email) {
-    return new Promise(done => {
-      const g = gate(`<h1>E-Mail öffnen</h1><p class="gsub">Wir haben dir an <b>${esc(email)}</b> einen Anmelde-Link geschickt.</p>
-        <ol class="gsub" style="padding-left:18px"><li>Im <b>Browser</b>: einfach auf den Link in der Mail tippen.</li><li>In der <b>installierten App</b> (iPhone-Homescreen): den Link in der Mail lange drücken → <b>Link kopieren</b> → hier einfügen.</li></ol>
-        <form id="gform"><label class="fld">Link oder Code aus der E-Mail<input name="code" autocomplete="one-time-code" required placeholder="https://… oder 123456"></label><div class="err" id="gerr" role="alert"></div><button class="btn pri" style="width:100%">Anmelden</button></form><button class="lnk" id="gback" style="margin-top:12px">Andere E-Mail / neu senden</button>`);
-      g.querySelector('#gback').onclick = () => done(askEmail());
-      g.querySelector('#gform').onsubmit = async e => { e.preventDefault(); const f = e.target, v = f.code.value.trim(); busy(f, true, 'Prüfe …'); err('');
-        let res;
-        try {
-          if (/^\d{6,10}$/.test(v)) res = await S.sb.auth.verifyOtp({ email, token: v, type: 'email' });
-          else {
-            const u = new URL(v), q = new URLSearchParams(u.search), h = new URLSearchParams(u.hash.slice(1));
-            if (h.get('access_token') && h.get('refresh_token')) res = await S.sb.auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') });
-            else if (q.get('token')) res = await S.sb.auth.verifyOtp({ token_hash: q.get('token'), type: q.get('type') === 'signup' ? 'signup' : 'email' });
-            else if (q.get('token_hash')) res = await S.sb.auth.verifyOtp({ token_hash: q.get('token_hash'), type: q.get('type') || 'email' });
-            else throw new Error('kein Token');
-          }
-        } catch (x) { res = { error: x }; }
-        if (res?.error || !res?.data?.session) { busy(f, false, 'Anmelden'); err('Das hat nicht geklappt. Der Link ist nur einmal und kurz gültig – fordere bei Bedarf einen neuen an.'); return; }
-        done(res.data.session); };
-      const sub = S.sb.auth.onAuthStateChange((ev, session) => { if (session && ev === 'SIGNED_IN') { sub.data.subscription.unsubscribe(); done(session); } });
+      const neu = mode === 'signup', last = esc(localStorage.getItem('mp:lastEmail') || '');
+      const g = gate(`<h1>${neu ? 'Konto erstellen' : 'Mein Planer'}</h1><p class="gsub">${neu ? 'Lege deinen Zugang an. Das Login-Passwort ist <b>nicht</b> dein Planer-Passwort – das kommt im nächsten Schritt.' : 'Melde dich mit deiner E-Mail und deinem Login-Passwort an.'}</p>
+        <form id="gform"><label class="fld">E-Mail<input type="email" name="email" autocomplete="username" required value="${last}"></label>
+        <label class="fld">Login-Passwort<input type="password" name="pw" autocomplete="${neu ? 'new-password' : 'current-password'}" required minlength="${neu ? 10 : 1}"></label>
+        ${neu ? '<label class="fld">Login-Passwort wiederholen<input type="password" name="pw2" autocomplete="new-password" required minlength="10"></label>' : ''}
+        <div class="err" id="gerr" role="alert"></div><button class="btn pri" style="width:100%">${neu ? 'Konto erstellen' : 'Anmelden'}</button></form>
+        <button class="lnk" id="gswitch" style="margin-top:12px">${neu ? 'Ich habe schon ein Konto' : 'Noch kein Konto? Konto erstellen'}</button>`);
+      g.querySelector('#gswitch').onclick = () => done(askLogin(neu ? 'login' : 'signup'));
+      g.querySelector('#gform').onsubmit = async e => { e.preventDefault(); const f = e.target, email = f.email.value.trim(), pw = f.pw.value; err('');
+        if (neu && pw.length < 10) return err('Bitte mindestens 10 Zeichen.');
+        if (neu && pw !== f.pw2.value) return err('Die Passwörter stimmen nicht überein.');
+        busy(f, true, 'Einen Moment …');
+        const { data, error } = neu ? await S.sb.auth.signUp({ email, password: pw }) : await S.sb.auth.signInWithPassword({ email, password: pw });
+        const label = neu ? 'Konto erstellen' : 'Anmelden';
+        if (error) { busy(f, false, label); f.pw.value = ''; if (f.pw2) f.pw2.value = '';
+          const m = error.message || '';
+          return err(/invalid login/i.test(m) ? 'E-Mail oder Login-Passwort ist falsch.' : /not allowed|disabled/i.test(m) ? 'Neue Konten sind gesperrt.' : /already|registered/i.test(m) ? 'Für diese E-Mail gibt es schon ein Konto. Bitte anmelden.' : /rate|seconds/i.test(m) ? 'Zu viele Versuche. Bitte kurz warten.' : /confirm/i.test(m) ? 'Die E-Mail-Adresse ist noch nicht bestätigt.' : 'Das hat nicht geklappt: ' + m); }
+        try { localStorage.setItem('mp:lastEmail', email); } catch (x) {}
+        f.pw.value = ''; if (f.pw2) f.pw2.value = '';
+        if (!data?.session) { busy(f, false, label); return err('Konto angelegt, aber noch nicht bestätigt. Bitte melde dich, dann schalte ich die Bestätigung ab.'); }
+        done(data.session); };
     });
   }
   function askPassword(meta) {
@@ -153,11 +147,10 @@ window.Backend = (() => {
     S.onChange = onChange || S.onChange;
     if (!CFG.url || !CFG.key) { gate('<h1>Nicht eingerichtet</h1><p class="gsub">Es fehlt die Supabase-Konfiguration (js/config.js).</p>'); throw new Error('config'); }
     const factory = window.__sbFactory || ((u, k, o) => window.supabase.createClient(u, k, o));
-    S.sb = factory(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'mp-auth' } });
+    S.sb = factory(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'mp-auth' } });
     let { data: { session } } = await S.sb.auth.getSession();
-    if (!session) { if (!navigator.onLine) { gate('<h1>Offline</h1><p class="gsub">Für die erste Anmeldung auf diesem Gerät brauchst du Internet.</p>'); await new Promise(r => addEventListener('online', r, { once: true })); } session = await askEmail(); }
+    if (!session) { if (!navigator.onLine) { gate('<h1>Offline</h1><p class="gsub">Für die erste Anmeldung auf diesem Gerät brauchst du Internet.</p>'); await new Promise(r => addEventListener('online', r, { once: true })); } session = await askLogin(); }
     S.uid = session.user.id; S.email = session.user.email || '';
-    try { if (location.hash.includes('access_token')) history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
     // Schlüssel: auf diesem Gerät gemerkt (nicht auslesbar) oder per Passwort
     let meta = lsGet('meta');
     if (navigator.onLine) { try { const { data } = await S.sb.from('docs').select('box').eq('id', 'meta').maybeSingle(); if (data?.box) { meta = data.box; lsSet('meta', meta); } } catch (e) {} }
