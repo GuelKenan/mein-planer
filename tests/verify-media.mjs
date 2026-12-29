@@ -12,10 +12,18 @@ const WDS = {
     'der pate': [['Die Olsenbande in der Klemme', 'Film von Erik Balling (1969)'], ['Sinbad – Der Herr der sieben Meere', 'Film von Tim Johnson (2003)']] },
   serie: { 'haus des g': [['Haus des Geldes', 'spanische Fernsehserie (2017–2021)'], ['Haus des Geldes: Korea', 'südkoreanische Serie (2022)'], ['Haus des Geldes: Berlin', 'spanische Fernsehserie (2023)'], ['Das Haus der anderen', 'französischer Fernsehfilm (1977)']] },
 };
+// Wikipedia-Titelsuche (erste Quelle)
+const WP = {
+  inters: [['Interstellar', 'Film von Christopher Nolan (2014)'], ['Interstellar (Soundtrack)', 'Soundtrack-Album von Hans Zimmer'], ['Interstellares Medium', 'Materie zwischen den Sternen']],
+  'der pate': [['Der Pate', 'Film von Francis Ford Coppola (1972)'], ['Der Pate (Roman)', 'Roman von Mario Puzo'], ['Der Pate – Teil II', 'Film von Francis Ford Coppola (1974)'], ['<img src=x onerror=alert(1)>', 'Film (1999)']],
+  'highschool musical': [['High School Musical', 'Film von Kenny Ortega (2006)'], ['High School Musical: Das Musical: Die Serie', 'US-amerikanische Jugend-Dramedy des Streamingdienstes Disney+ (2019–2023)'], ['High School Musical 2', 'US-amerikanischer Musical-Fernsehfilm'], ['High School Musical (Soundtrack)', 'Soundtrack-Album zu dem gleichnamigen Film aus dem Jahr 2006']],
+  'haus des g': [['Haus des Geldes', 'spanische Fernsehserie (2017–2021)'], ['Haus des Geldes: Korea', 'südkoreanische Serie (2022)'], ['Haus des Geldes: Berlin', 'spanische Fernsehserie (2023)'], ['Das Haus der anderen', 'französischer Fernsehfilm (1977)']],
+};
 const asked = []; let busy = false;
-await A.ctx.route('https://www.wikidata.org/**', r => { const u = new URL(r.request().url()); asked.push({ cookie: r.request().headers().cookie, url: u.href });
+await A.ctx.route(/^https:\/\/(www\.wikidata|de\.wikipedia)\.org\//, r => { const u = new URL(r.request().url()); asked.push({ cookie: r.request().headers().cookie, url: u.href });
   const cors = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after' };
   if (busy) return r.fulfill({ status: 429, headers: { ...cors, 'retry-after': '1' }, contentType: 'text/plain', body: 'You are making too many requests to the API.' });
+  if (u.hostname === 'de.wikipedia.org') return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ pages: (WP[u.searchParams.get('q').toLowerCase()] || []).map(([title, description]) => ({ title, description })) }) });
   if (u.searchParams.get('action') === 'wbsearchentities') { const q = u.searchParams.get('search');
     return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ search: (WD[q.toLowerCase()] || []).map(([label, description]) => ({ label, description })) }) }); }
   const g = u.searchParams.get('gsrsearch'), kind = g.includes('Q11424') ? 'film' : 'serie', q = g.split(' haswbstatement:')[0].replace(/\*/g, '');
@@ -31,6 +39,9 @@ await p.click('#mdsug [data-sug="0"]'); await p.waitForTimeout(150);
 assert((await p.$$eval('.shelf .sp .t', x => x.map(e => e.textContent))).join() === 'Interstellar', 'per Vorschlag hinzugefügt');
 assert((await p.$eval('.sp[aria-label^="Interstellar"]', e => e.getAttribute('aria-label'))).includes('2014'), 'Jahr übernommen');
 assert(await p.$eval('#mdadd input[name=t]', e => e.value === '' && document.activeElement === e), 'Feld leer und bereit');
+// Tippfehler / zusammengeschrieben: Wikipedia findet es, Soundtrack und Serie nicht im Filmregal
+await p.keyboard.type('highschool musical'); assert((await sug()).join() === 'High School Musical|2006,High School Musical 2|', 'High School Musical: ' + (await sug()));
+await p.keyboard.press('Escape'); await p.fill('#mdadd input[name=t]', ''); await p.click('#mdadd input[name=t]');
 // Tastatur + Escaping
 await p.keyboard.type('der pate'); const pt = await sug();
 assert(pt.join() === 'Der Pate|1972,Der Pate – Teil II|1974,<img src=x onerror=alert(1)>|1999', 'Filme ohne Trilogie/Folge: ' + pt);
@@ -44,11 +55,13 @@ assert(own[0].includes('Schon im Filmregal') && own.filter(t => t.includes('Inte
 await p.keyboard.press('Escape'); assert(await p.$eval('#mdsug', e => e.hidden), 'Esc schließt');
 await p.fill('#mdadd input[name=t]', '');
 // Serienregal filtert Serien
-await p.click('[data-md-kind="serie"]'); await p.click('#mdadd input[name=t]'); await p.keyboard.type('haus des g');
+await p.click('[data-md-kind="serie"]'); await p.click('#mdadd input[name=t]'); await p.keyboard.type('highschool musical');
+assert((await sug()).join() === 'High School Musical: Das Musical: Die Serie|2019', 'Serie im Serienregal: ' + (await sug()));
+await p.keyboard.press('Escape'); await p.fill('#mdadd input[name=t]', ''); await p.click('#mdadd input[name=t]'); await p.keyboard.type('haus des g');
 assert((await sug()).join() === 'Haus des Geldes|2017,Haus des Geldes: Korea|2022,Haus des Geldes: Berlin|2023', 'nur passende Serien: ' + (await sug()));
 await p.keyboard.press('Escape'); await p.fill('#mdadd input[name=t]', '');
 // Datenschutz: nur Suchbegriff, keine Cookies, nichts aus dem Planer
-const OK = new Set('action format origin uselang type language limit search generator gsrnamespace gsrlimit prop wbetterms wbetlanguage gsrsearch'.split(' '));
+const OK = new Set('q action format origin uselang type language limit search generator gsrnamespace gsrlimit prop wbetterms wbetlanguage gsrsearch'.split(' '));
 assert(asked.length > 0 && asked.every(a => !a.cookie && [...new URL(a.url).searchParams.keys()].every(k => OK.has(k))), 'nur Suchbegriff gesendet');
 // Wikidata bremst (429): Hinweis statt leerer Liste, danach geht es weiter
 busy = true; await p.click('#mdadd input[name=t]'); await p.keyboard.type('breaking'); await p.waitForFunction(() => document.querySelector('#mdsug')?.textContent.includes('bremst'));

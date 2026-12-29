@@ -202,7 +202,7 @@ P.tabs.medien = {
       <select id="mdsort" aria-label="Sortieren" style="font-size:15px;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><option value="az" ${md.sort === 'az' ? 'selected' : ''}>A–Z</option><option value="neu" ${md.sort === 'neu' ? 'selected' : ''}>Zuletzt hinzugefügt</option><option value="jahr" ${md.sort === 'jahr' ? 'selected' : ''}>Erscheinungsjahr</option></select></div>
     <section class="shelf" aria-label="${isS ? 'Serienregal' : 'Filmregal'}">${rows.map((r, ri) => `<div class="srow">${r.map(spine).join('') || (ri === 0 ? `<div class="mdempty">${M.items.some(i => i.kind === md.kind) ? 'Nichts gefunden.' : `Dein ${isS ? 'Serien' : 'Film'}regal ist noch leer – trag oben deinen ersten Titel ein.`}</div>` : '')}</div><div class="plank"></div>`).join('')}</section>
     <p class="ts" style="margin:10px 4px">${isS ? 'Breite Boxen = Serien, die Plakette zeigt gesehene Staffeln.' : ''} Grüner Punkt = gesehen, blass = Merkliste. Titel antippen für Details.</p>
-    <label class="ts" style="margin:0 4px 10px;display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="mdwd" ${sugOn() ? 'checked' : ''} style="width:18px;height:18px;flex:none;margin:0"><span>Titel-Vorschläge aus Wikidata – dabei wird nur der getippte Suchbegriff an Wikidata (Wikipedia) gesendet, nichts aus deinem Planer.</span></label>`;
+    <label class="ts" style="margin:0 4px 10px;display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="mdwd" ${sugOn() ? 'checked' : ''} style="width:18px;height:18px;flex:none;margin:0"><span>Titel-Vorschläge aus Wikipedia – dabei wird nur der getippte Suchbegriff an Wikipedia/Wikidata gesendet, nichts aus deinem Planer.</span></label>`;
   }
 };
 function mediaDialog(item) {
@@ -220,8 +220,8 @@ function mediaDialog(item) {
 }
 /* ---- Titel-Vorschläge: eigene Titel + Wikidata (nur der Suchbegriff wird gesendet) ---- */
 const sugOn = () => { try { return localStorage.getItem('mp:wdsug') !== '0'; } catch (e) { return true; } };
-const FILM_OK = /film/i, FILM_NO = /filmreihe|filmtrilogie|filmregisseur|filmschauspieler|filmproduzent|filmfestival|filmpreis|filmstudio|filmmusik|filmkomponist|filmkritiker|filmgenre|filmverleih|filmfigur|filmförder|filmhochschule|filmtheater|filmfranchise|folge|episode|staffel|soundtrack|filmografie|liste/i;
-const SER_OK = /serie|sitcom|anime|miniserie|seifenoper|telenovela/i, SER_NO = /folge|episode|staffel|episodenliste|buchreihe|filmreihe|comicserie|romanserie|romanreihe|spielserie|computerspiel|videospiel|figur|liste|teil \d|franchise|universum|album|single|lied/i;
+const FILM_OK = /film/i, FILM_NO = /filmreihe|filmtrilogie|filmregisseur|filmschauspieler|filmproduzent|filmfestival|filmpreis|filmstudio|filmmusik|filmkomponist|filmkritiker|filmgenre|filmverleih|filmfigur|filmförder|filmhochschule|filmtheater|filmfranchise|folge|episode|staffel|soundtrack|filmografie|liste|konzert|album|\blied|\bsingle\b|\broman\b|\bbuch\b|comic\b|computerspiel|videospiel|brettspiel|\bspiel\b|musical\b(?!-)|serie\b/i;
+const SER_OK = /serie|sitcom|dramedy|anime|miniserie|seifenoper|telenovela|fernsehshow|realityshow|zeichentrickserie/i, SER_NO = /folge|episode|staffel|episodenliste|buchreihe|filmreihe|comicserie|romanserie|romanreihe|spielserie|computerspiel|videospiel|figur|liste|teil \d|franchise|universum|album|single|lied/i;
 const sugCache = new Map(); let sugAbort = null, sugTimer = null, sugItems = [], sugIdx = -1;
 function classify(x, kind) {
   const d = x.description || '', l = x.label || ''; if (!l || l.includes('/')) return null;
@@ -247,17 +247,21 @@ async function wikidata(q, kind) {
   sugAbort?.abort(); sugAbort = new AbortController(); const sig = sugAbort.signal;
   const qw = words(q), fits = l => { const lw = words(l); return qw.every(w => lw.some(x => x.startsWith(w))); };
   const seen = new Set(), out = [], push = c => { const k2 = (c.t + '|' + (c.y || '')).toLowerCase(); if (!seen.has(k2) && out.length < 8) { seen.add(k2); out.push(c); } };
-  // 1) Suche nur unter Filmen bzw. Serien – findet schon nach wenigen Buchstaben
+  // 1) Titelsuche der deutschen Wikipedia: verzeiht Tippfehler („highschool musical“), beliebte Titel zuerst
+  try {
+    const r = await fetch('https://de.wikipedia.org/w/rest.php/v1/search/title?limit=20&q=' + encodeURIComponent(q), { signal: sig, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (r.status === 429) { wdPauseUntil = Date.now() + Math.min(300, +(r.headers.get('retry-after') || 60)) * 1000; throw Object.assign(new Error('busy'), { pause: true }); }
+    if (r.ok) for (const pg of (await r.json()).pages || []) {
+      const c = classify({ label: String(pg.title || '').replace(/\s*\([^)]*\)$/, ''), description: pg.description || '' }, kind); if (c) push(c);
+    }
+  } catch (e) { if (e.name === 'AbortError' || e.pause) throw e; }
+  if (out.length >= 3) { sugCache.set(key, out); return out; }
+  // 2) zu wenig? Suche nur unter Filmen bzw. Serien bei Wikidata
   const b = await wdGet('action=query&generator=search&gsrnamespace=0&gsrlimit=15&prop=entityterms&wbetterms=label|description&wbetlanguage=de&gsrsearch=' +
     encodeURIComponent(qw.map(w => w + '*').join(' ') + ' haswbstatement:' + WD_TYPES[kind]), sig);
   const hits = Object.values(b.query?.pages || {}).sort((x, y) => x.index - y.index).map(pg => ({ l: pg.entityterms?.label?.[0], d: pg.entityterms?.description?.[0] || '' })).filter(h => h.l && !h.l.includes('/') && fits(h.l));
-  // Titel, die mit dem Getippten anfangen, zuerst
   hits.sort((x, y) => (y.l.toLowerCase().startsWith(q.toLowerCase()) ? 1 : 0) - (x.l.toLowerCase().startsWith(q.toLowerCase()) ? 1 : 0));
   for (const h of hits) { const y = (h.d.match(/\b(18[89]\d|19\d\d|20\d\d)\b/) || [])[1]; push({ t: h.l, y: y ? +y : null, d: cleanD(h.d) }); }
-  // 2) nur wenn das zu wenig war (z. B. „der pa“): Titelanfang-Suche als Ergänzung
-  if (out.length < 3) { try { const a = await wdGet('action=wbsearchentities&type=item&language=de&limit=40&search=' + encodeURIComponent(q), sig);
-    const extra = []; for (const x of a.search || []) { const c = classify(x, kind); if (c) extra.push(c); } const had = out.splice(0); seen.clear(); extra.forEach(push); had.forEach(push); }
-    catch (e) { if (e.name === 'AbortError') throw e; } }
   sugCache.set(key, out); return out;
 }
 const item = (x, i) => `<li role="option" id="mds${i}" data-sug="${i}" aria-selected="false"><b>${esc(x.t)}</b><span class="yy">${x.y || ''}</span>${x.d ? `<small>${esc(x.d)}</small>` : x.own ? `<small>${x.kind === 'serie' ? 'Schon im Serienregal' : 'Schon im Filmregal'}</small>` : ''}</li>`;
@@ -279,7 +283,7 @@ function suggest(q) {
   if (!sugOn() || !remoteOk) { drawSug(local, [], false); return; }
   drawSug(local, [], true);
   sugTimer = setTimeout(async () => { try { const r = await wikidata(q, md.kind); if ($('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, r.filter(x => !local.some(l => l.t.toLowerCase() === x.t.toLowerCase() && (l.y || 0) === (x.y || 0))), false); }
-    catch (e) { if (e.name !== 'AbortError' && $('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, [], false, e.pause ? 'Wikidata bremst gerade (zu viele Anfragen). Gleich wieder – eintippen geht trotzdem.' : 'Keine Verbindung zu Wikidata – eintippen geht trotzdem.'); } }, 400);
+    catch (e) { if (e.name !== 'AbortError' && $('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, [], false, e.pause ? 'Wikipedia bremst gerade (zu viele Anfragen). Gleich wieder – eintippen geht trotzdem.' : 'Keine Verbindung zu Wikipedia – eintippen geht trotzdem.'); } }, 400);
 }
 function addTitle(t, y) {
   const M = doc('media', { items: [] }); t = t.trim(); if (!t) return false;
