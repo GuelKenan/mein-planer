@@ -167,6 +167,12 @@ css(`
 .sp.want::after{background:repeating-linear-gradient(90deg,#fff 0 4px,transparent 4px 8px);opacity:.5}
 .sp .seen{position:absolute;bottom:-6px;left:50%;width:8px;height:8px;border-radius:50%;background:#7CF2A0;box-shadow:0 0 0 2px rgba(0,0,0,.25);transform:translateX(-50%)}
 .mdempty{color:#f3e3d0;padding:40px 10px 30px;text-align:center;font-weight:600;width:100%;writing-mode:horizontal-tb}
+.mdsug{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;list-style:none;margin:0;padding:6px;background:var(--dlg,light-dark(#fff,#26282c));border-radius:16px;box-shadow:0 18px 40px -14px rgba(0,0,0,.4);max-height:min(60vh,420px);overflow:auto}
+.mdsug li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:9px 12px;border-radius:10px;cursor:pointer}
+.mdsug li[aria-selected=true],.mdsug li:hover{background:var(--soft)}
+.mdsug b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mdsug .yy{font-size:13px;font-weight:700;color:var(--mute)}
+.mdsug small{grid-column:1/-1;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdsug .hd{display:block;font-size:11px;font-weight:700;color:var(--mute);padding:6px 12px 2px;cursor:default}
 .stars{display:flex;gap:4px}.stars button{font-size:24px;line-height:1;color:color-mix(in srgb,var(--ink) 25%,transparent);min-width:36px;min-height:36px}.stars button.on{color:#f2b632}
 `);
 const PAL = ['#1f3b5b', '#7a2e3a', '#2f5d4e', '#5b3f8c', '#b4532a', '#20647a', '#8a6d1f', '#3c3c46', '#9c3d6b', '#2d6a3e', '#6b3b24', '#304f8f', '#a33b3b', '#475b2b', '#5e2f63'];
@@ -189,12 +195,14 @@ P.tabs.medien = {
         <span class="t">${esc(i.t)}</span><span class="y">${isS && i.sTot ? `<span class="badge">S${i.s || 0}/${i.sTot}</span>` : (i.y || '')}</span>${i.st === 'gesehen' ? '<span class="seen"></span>' : ''}</button>`; };
     v.innerHTML = `<div class="tabhead"><h1>Filme & Serien</h1></div>
     <div class="mdbar"><div class="seg2" role="tablist" aria-label="Regal"><button data-md-kind="film" aria-pressed="${!isS}">Filme<small>${films.length}</small></button><button data-md-kind="serie" aria-pressed="${isS}">Serien<small>${series.length}</small></button></div>
-      <form class="inl" id="mdadd" autocomplete="off" style="margin:0;flex:2 1 260px"><input name="t" placeholder="${isS ? 'Serie' : 'Film'} hinzufügen …" aria-label="${isS ? 'Serie' : 'Film'} hinzufügen" maxlength="80"><input name="y" placeholder="Jahr" inputmode="numeric" style="flex:0 0 76px" maxlength="4" aria-label="Jahr"><button>+</button></form></div>
+      <form class="inl" id="mdadd" autocomplete="off" style="margin:0;flex:2 1 260px;position:relative"><input name="t" placeholder="${isS ? 'Serie' : 'Film'} suchen oder eintippen …" aria-label="${isS ? 'Serie' : 'Film'} hinzufügen" maxlength="80" role="combobox" aria-autocomplete="list" aria-controls="mdsug" aria-expanded="false"><input name="y" placeholder="Jahr" inputmode="numeric" style="flex:0 0 76px" maxlength="4" aria-label="Jahr"><button>+</button>
+        <ul id="mdsug" class="mdsug" role="listbox" hidden></ul></form></div>
     <div class="mdbar"><div class="pillbar">${[['alle', 'Alle'], ...ST[md.kind]].map(([k, l]) => `<button data-md-filter="${k}" aria-pressed="${md.filter === k}">${l}</button>`).join('')}</div>
       <input class="search" id="mdq" placeholder="Im Regal suchen …" value="${esc(md.q)}" aria-label="Im Regal suchen">
       <select id="mdsort" aria-label="Sortieren" style="font-size:15px;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><option value="az" ${md.sort === 'az' ? 'selected' : ''}>A–Z</option><option value="neu" ${md.sort === 'neu' ? 'selected' : ''}>Zuletzt hinzugefügt</option><option value="jahr" ${md.sort === 'jahr' ? 'selected' : ''}>Erscheinungsjahr</option></select></div>
     <section class="shelf" aria-label="${isS ? 'Serienregal' : 'Filmregal'}">${rows.map((r, ri) => `<div class="srow">${r.map(spine).join('') || (ri === 0 ? `<div class="mdempty">${M.items.some(i => i.kind === md.kind) ? 'Nichts gefunden.' : `Dein ${isS ? 'Serien' : 'Film'}regal ist noch leer – trag oben deinen ersten Titel ein.`}</div>` : '')}</div><div class="plank"></div>`).join('')}</section>
-    <p class="ts" style="margin:10px 4px">${isS ? 'Breite Boxen = Serien, die Plakette zeigt gesehene Staffeln.' : ''} Grüner Punkt = gesehen, blass = Merkliste. Titel antippen für Details.</p>`;
+    <p class="ts" style="margin:10px 4px">${isS ? 'Breite Boxen = Serien, die Plakette zeigt gesehene Staffeln.' : ''} Grüner Punkt = gesehen, blass = Merkliste. Titel antippen für Details.</p>
+    <label class="ts" style="margin:0 4px 10px;display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="mdwd" ${sugOn() ? 'checked' : ''} style="width:18px;height:18px;flex:none;margin:0"><span>Titel-Vorschläge aus Wikidata – dabei wird nur der getippte Suchbegriff an Wikidata (Wikipedia) gesendet, nichts aus deinem Planer.</span></label>`;
   }
 };
 function mediaDialog(item) {
@@ -210,11 +218,70 @@ function mediaDialog(item) {
     () => { M.items = M.items.filter(i => i.id !== it.id); put('media', M); });
   $('#mdstars').onclick = e => { const b = e.target.closest('[data-star]'); if (!b) return; const n = +b.dataset.star; rating = rating === n ? 0 : n; $('#mdstars').querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i < rating)); };
 }
+/* ---- Titel-Vorschläge: eigene Titel + Wikidata (nur der Suchbegriff wird gesendet) ---- */
+const sugOn = () => { try { return localStorage.getItem('mp:wdsug') !== '0'; } catch (e) { return true; } };
+const FILM_OK = /film/i, FILM_NO = /filmreihe|filmtrilogie|filmregisseur|filmschauspieler|filmproduzent|filmfestival|filmpreis|filmstudio|filmmusik|filmkomponist|filmkritiker|filmgenre|filmverleih|filmfigur|filmförder|filmhochschule|filmtheater|filmfranchise|folge|episode|staffel|soundtrack|filmografie|liste/i;
+const SER_OK = /serie|sitcom|anime|miniserie|seifenoper|telenovela/i, SER_NO = /folge|episode|staffel|episodenliste|buchreihe|filmreihe|comicserie|romanserie|romanreihe|spielserie|computerspiel|videospiel|figur|liste|teil \d|franchise|universum|album|single|lied/i;
+const sugCache = new Map(); let sugAbort = null, sugTimer = null, sugItems = [], sugIdx = -1;
+function classify(x, kind) {
+  const d = x.description || '', l = x.label || ''; if (!l || l.includes('/')) return null;
+  if (kind === 'film' ? !(FILM_OK.test(d) && !FILM_NO.test(d)) : !(SER_OK.test(d) && !SER_NO.test(d))) return null;
+  const y = (d.match(/\b(18[89]\d|19\d\d|20\d\d)\b/) || [])[1];
+  return { t: l, y: y ? +y : null, d: d.replace(/\s*\((18|19|20)\d\d([–-]((19|20)\d\d)?)?\)\s*$/, '') };
+}
+P.mdClassify = classify;
+async function wikidata(q, kind) {
+  const key = kind + '|' + q.toLowerCase(); if (sugCache.has(key)) return sugCache.get(key);
+  sugAbort?.abort(); sugAbort = new AbortController();
+  const url = 'https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&type=item&language=de&uselang=de&limit=40&search=' + encodeURIComponent(q);
+  const r = await fetch(url, { signal: sugAbort.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }); const j = await r.json();
+  const seen = new Set(), out = [];
+  for (const x of j.search || []) { const c = classify(x, kind); if (!c) continue; const k2 = (c.t + c.y).toLowerCase(); if (seen.has(k2)) continue; seen.add(k2); out.push(c); if (out.length >= 8) break; }
+  sugCache.set(key, out); return out;
+}
+const item = (x, i) => `<li role="option" id="mds${i}" data-sug="${i}" aria-selected="false"><b>${esc(x.t)}</b><span class="yy">${x.y || ''}</span>${x.d ? `<small>${esc(x.d)}</small>` : x.own ? `<small>${x.kind === 'serie' ? 'Schon im Serienregal' : 'Schon im Filmregal'}</small>` : ''}</li>`;
+function drawSug(local, remote, loading) {
+  const ul = $('#mdsug'), inp = $('#mdadd input[name=t]'); if (!ul) return;
+  sugItems = [...local.map(x => ({ ...x, own: true })), ...remote]; sugIdx = -1;
+  if (!sugItems.length && !loading) { ul.hidden = true; inp?.setAttribute('aria-expanded', 'false'); return; }
+  ul.innerHTML = local.map((x, i) => item({ ...x, own: true }, i)).join('') + (remote.length && local.length ? '<li class="hd" role="presentation">Vorschläge</li>' : '') +
+    remote.map((x, i) => item(x, i + local.length)).join('') + (loading ? '<li class="hd" role="presentation">Suche …</li>' : '');
+  ul.hidden = false; inp?.setAttribute('aria-expanded', 'true');
+}
+function hideSug() { const ul = $('#mdsug'); if (ul) ul.hidden = true; $('#mdadd input[name=t]')?.setAttribute('aria-expanded', 'false'); sugItems = []; sugIdx = -1; }
+function suggest(q) {
+  q = q.trim(); clearTimeout(sugTimer); if (q.length < 2) { hideSug(); return; }
+  const M = doc('media', { items: [] }), ql = q.toLowerCase();
+  const local = M.items.filter(i => i.t.toLowerCase().includes(ql)).slice(0, 3).map(i => ({ t: i.t, y: i.y, kind: i.kind }));
+  if (!sugOn()) { drawSug(local, [], false); return; }
+  drawSug(local, [], true);
+  sugTimer = setTimeout(async () => { try { const r = await wikidata(q, md.kind); if ($('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, r.filter(x => !local.some(l => l.t.toLowerCase() === x.t.toLowerCase() && (l.y || 0) === (x.y || 0))), false); }
+    catch (e) { if (e.name !== 'AbortError' && $('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, [], false); } }, 250);
+}
+function addTitle(t, y) {
+  const M = doc('media', { items: [] }); t = t.trim(); if (!t) return false;
+  if (M.items.some(i => i.kind === md.kind && i.t.toLowerCase() === t.toLowerCase() && (i.y || null) === (y || null))) return false;
+  M.items.push({ id: uid(), t: t.slice(0, 80), y: y || null, kind: md.kind, st: 'gesehen', r: 0, added: new Date().toISOString() }); put('media', M); return true;
+}
+function pickSug(i) {
+  const x = sugItems[i]; if (!x) return; hideSug(); const f = $('#mdadd');
+  if (x.own) { f.t.value = ''; md.q = x.t; if (x.kind !== md.kind) md.kind = x.kind; document.activeElement?.blur(); P.render(); return; } // schon vorhanden: im Regal zeigen
+  addTitle(x.t, x.y); f.t.value = ''; f.y.value = ''; document.activeElement?.blur(); P.render(); $('#mdadd input[name=t]')?.focus();
+}
+document.addEventListener('input', e => { if (e.target.matches?.('#mdadd input[name=t]')) suggest(e.target.value); });
+document.addEventListener('keydown', e => {
+  if (!e.target.matches?.('#mdadd input[name=t]') || !sugItems.length || $('#mdsug')?.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + sugItems.length) % sugItems.length;
+    document.querySelectorAll('#mdsug [data-sug]').forEach(li => li.setAttribute('aria-selected', +li.dataset.sug === sugIdx)); e.target.setAttribute('aria-activedescendant', 'mds' + sugIdx); }
+  else if (e.key === 'Enter' && sugIdx >= 0) { e.preventDefault(); pickSug(sugIdx); }
+  else if (e.key === 'Escape') hideSug();
+});
+document.addEventListener('pointerdown', e => { const li = e.target.closest?.('#mdsug [data-sug]'); if (li) { e.preventDefault(); pickSug(+li.dataset.sug); } else if (!e.target.closest?.('#mdadd')) hideSug(); });
+document.addEventListener('change', e => { if (e.target.id === 'mdwd') { try { localStorage.setItem('mp:wdsug', e.target.checked ? '1' : '0'); } catch (x) {} } });
 document.addEventListener('submit', e => {
-  if (e.target.id !== 'mdadd') return; e.preventDefault(); const f = e.target, t = f.t.value.trim(); if (!t) return;
-  const M = doc('media', { items: [] }); const y = /^\d{4}$/.test(f.y.value.trim()) ? +f.y.value.trim() : null;
-  if (M.items.some(i => i.kind === md.kind && i.t.toLowerCase() === t.toLowerCase() && (i.y || null) === y)) { f.t.select(); return; }
-  M.items.push({ id: uid(), t: t.slice(0, 80), y, kind: md.kind, st: 'gesehen', r: 0, added: new Date().toISOString() }); put('media', M);
+  if (e.target.id !== 'mdadd') return; e.preventDefault(); const f = e.target, t = f.t.value.trim(); if (!t) return; hideSug();
+  const y = /^\d{4}$/.test(f.y.value.trim()) ? +f.y.value.trim() : null;
+  if (!addTitle(t, y)) { f.t.select(); return; }
   f.t.value = ''; f.y.value = ''; document.activeElement.blur(); P.render(); $('#mdadd input')?.focus();
 });
 document.addEventListener('input', e => { if (e.target.id === 'mdq') { md.q = e.target.value; clearTimeout(md.qt); md.qt = setTimeout(() => { const pos = e.target.selectionStart; e.target.blur(); P.render(); const n = $('#mdq'); n?.focus(); n?.setSelectionRange(pos, pos); }, 200); } });

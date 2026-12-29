@@ -10,7 +10,7 @@ Live: https://guelkenan.github.io/mein-planer/
 - Der Schlüssel wird pro Gerät als nicht auslesbarer `CryptoKey` in IndexedDB gemerkt. „Sperren“ im Menü ⋯ entfernt ihn.
 - Kontoauszüge werden nur lokal im Browser gelesen (pdf.js liegt in `vendor/`), nie hochgeladen; die Originaldatei wird nie gespeichert, IBANs werden gekürzt.
 - Datenbank-Regeln (RLS): Jeder Login sieht nur die eigenen Zeilen. `js/config.js` enthält nur den öffentlichen *publishable key*.
-- Keine Fremd-Requests: Schrift, Supabase-Client und PDF-Leser liegen im Repository.
+- Keine Fremd-Requests: Schrift, Supabase-Client und PDF-Leser liegen im Repository. Einzige Ausnahme: die Titel-Vorschläge bei Filme & Serien schicken nur den getippten Suchbegriff an Wikidata (abschaltbar direkt im Tab).
 
 ## App & offline
 Installierbar als App (iPhone: Teilen → Zum Home-Bildschirm; Mac Safari: Ablage → Zum Dock hinzufügen). Ein Service Worker hält die App offline verfügbar; Änderungen ohne Netz werden später automatisch hochgeladen.
