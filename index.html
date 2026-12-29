@@ -174,7 +174,7 @@ nav.tabs button[aria-selected=true]{background:var(--pill);color:var(--pillink)}
         <div class="seg" id="mood"></div>
         <div class="mini"><span>Energie</span></div>
         <div class="seg" id="energy"></div>
-        <div class="mini"><span>Vom iPhone (Kurzbefehl)</span><button class="lnk" id="scBtn">Einfügen</button></div>
+        <div class="mini"><span>Vom iPhone (Kurzbefehl)</span><button class="lnk" id="scBtn">Einrichten</button></div>
         <div class="sub" id="healthTxt" style="margin:0"></div>
       </section>
     </div>
@@ -362,8 +362,9 @@ function render(){
   $('#rtCard').hidden=!R.length;
   $('#rtList').innerHTML=R.map(x=>{const n=x.steps.filter(st=>rt[x.id]?.[st.id]).length;return `<li><div class="ch" style="margin:8px 0 2px"><b style="font-size:14px;margin-right:auto">${esc(x.name)}</b><span class="count">${n}/${x.steps.length}</span></div><ul class="list">${x.steps.map(st=>`<li class="it nt ${rt[x.id]?.[st.id]?'done':''}"><button class="ck" role="checkbox" aria-checked="${!!rt[x.id]?.[st.id]}" data-rtog="${esc(x.id)}:${esc(st.id)}" aria-label="${esc(st.text)} abhaken"></button><div><div class="tt">${esc(st.text)}</div></div><span></span></li>`).join('')}</ul></li>`}).join('');
   // Gesundheit (Kurzbefehl)
-  const hv=d.health||{};
-  $('#healthTxt').innerHTML=(hv.steps!=null||hv.sleep!=null)?`${hv.steps!=null?`<span class="chip">Schritte: ${esc(Number(hv.steps).toLocaleString('de-DE'))}</span>`:''}${hv.sleep!=null?`<span class="chip">Schlaf: ${esc(String(hv.sleep).replace('.',','))} Std. Schlaf</span>`:''}`:'<span class="ts">Noch keine Werte vom Kurzbefehl.</span>';
+    const hv={...(P.healthFor?.(sel)||{}),...(d.health||{})},hl=P.healthLast?.();
+  $('#healthTxt').innerHTML=(hv.steps!=null||hv.sleep!=null)?`${hv.steps!=null?`<span class="chip">Schritte: ${esc(Number(hv.steps).toLocaleString('de-DE'))}</span>`:''}${hv.sleep!=null?`<span class="chip">Schlaf: ${esc(String(hv.sleep).replace('.',','))} Std.</span>`:''}`:'<span class="ts">Für diesen Tag keine Werte vom iPhone.</span>';
+  $('#scBtn').textContent=hl?'Sync '+new Date(hl.at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr':'Einrichten';
   // Erinnerungen
   const rem=[...S.reminders].sort((a,b)=>(a.done-b.done)||(a.date||'9').localeCompare(b.date||'9'));
   $('#remList').innerHTML=rem.length?rem.map(r=>itemRow('rem',{...r,title:r.text},r.done)).join(''):'<li class="empty">Keine Erinnerungen.</li>';
@@ -490,7 +491,7 @@ setInterval(()=>{if(!ov.classList.contains('on'))render()},60000);
   if(document.readyState==='loading')await new Promise(r=>addEventListener('DOMContentLoaded',r));
   await Backend.start(()=>{if(!ov.classList.contains('on'))render()});
   const s=await Store.load('settings');
-  await Promise.all(['events','routines'].map(id=>Store.load(id)));
+  await Promise.all(['events','routines','health'].map(id=>Store.load(id)));
   if(s&&s.theme&&window.Themes&&s.theme!==Themes.current)Themes.apply(s.theme);
   S=s?{...clone(DEFAULTS),...s}:clone(DEFAULTS);
   await loadWeek();

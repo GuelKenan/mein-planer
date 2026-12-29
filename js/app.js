@@ -67,13 +67,18 @@ if ('serviceWorker' in navigator && /^https:|^http:\/\/(localhost|127\.)/.test(l
 }
 
 /* Kurzbefehl per Link: ?schritte=8432&wasser=1500ml&schlaf=7,5&termin=2026-12-24;10:00;Titel */
-const KEYS = ['datum', 'schritte', 'wasser', 'schlaf', 'termin'];
+// Werte stehen am besten hinter # (verlässt das Gerät nie); ? geht weiterhin
+const KEYS = ['datum', 'schritte', 'wasser', 'schlaf', 'termin', 'stag', 'wtag'];
 P.urlShortcut = async () => {
-  const q = new URLSearchParams(location.search); if (!KEYS.some(k => q.has(k))) return null;
-  const lines = ['PLANER']; for (const k of KEYS) for (const v of q.getAll(k)) if (v.trim()) lines.push(`${k}=${v.trim()}`);
-  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+  const hash = location.hash.slice(1), q = new URLSearchParams(location.search), h = new URLSearchParams(hash.includes('=') ? hash : '');
+  const lines = ['PLANER']; for (const src of [q, h]) for (const k of KEYS) for (const v of src.getAll(k)) if (v.trim()) lines.push(`${k}=${v.trim()}`);
+  if (lines.length === 1) { if ([...h.keys()].length) { P.banner('Der Link enthält keine Planer-Werte (' + esc([...h.keys()].slice(0, 5).join(', ')) + ').'); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} } return null; }
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
   try { const r = await P.applyShortcut(lines.join('\n')); P.sel = r.k; await P.loadWeek(); P.render();
-    P.banner('Vom iPhone übernommen: ' + (r.done.join(', ') || 'keine neuen Werte')); setTimeout(() => $('#banner').classList.remove('on'), 7000); return r; }
+    P.banner('Vom iPhone übernommen: ' + (r.done.join(', ') || 'keine neuen Werte')); setTimeout(() => $('#banner').classList.remove('on'), 8000); return r; }
   catch (e) { P.banner('Kurzbefehl-Daten nicht erkannt: ' + e.message); return null; }
 };
+// Planer ist schon offen und der Kurzbefehl ändert nur den Teil hinter # → ebenfalls übernehmen
+addEventListener('hashchange', () => { if (location.hash.includes('=') && window.__planer?.S) P.urlShortcut(); });
+
 }

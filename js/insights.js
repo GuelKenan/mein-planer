@@ -82,9 +82,10 @@ P.tabs.auswertung = {
     const fort = rows.map(r => ({ k: r.k, v: val(r, (d, k) => P.stats(d, k).pct) }));
     const mood = rows.map(r => ({ k: r.k, v: val(r, d => MV[d.mood] ?? null) }));
     const energy = rows.map(r => ({ k: r.k, v: val(r, d => d.energy ?? null) }));
-    const water = rows.map(r => ({ k: r.k, v: val(r, d => d.water || null) }));
-    const steps = rows.map(r => ({ k: r.k, v: val(r, d => d.health?.steps ?? null) }));
-    const sleep = rows.map(r => ({ k: r.k, v: val(r, d => d.health?.sleep ?? null) }));
+    const hf = k => P.healthFor(k) || {};
+    const water = rows.map(r => ({ k: r.k, v: (r.d && r.d.water) || (hf(r.k).waterMl ? Math.round(hf(r.k).waterMl / 250) : null) }));
+    const steps = rows.map(r => ({ k: r.k, v: r.d?.health?.steps ?? hf(r.k).steps ?? null }));
+    const sleep = rows.map(r => ({ k: r.k, v: r.d?.health?.sleep ?? hf(r.k).sleep ?? null }));
     const avg = a => { const h = a.filter(p => p.v != null); return h.length ? h.reduce((s, p) => s + p.v, 0) / h.length : null; };
     const r1 = x => x == null ? '–' : String(Math.round(x * 10) / 10).replace('.', ',');
     const streak = (id, key) => { let n = 0; for (let i = rows.length - 1; i >= 0; i--) { const d = rows[i].d; if (i === rows.length - 1 && !(d?.[key]?.[id])) continue; if (d?.[key]?.[id]) n++; else break; } return n; };
@@ -134,8 +135,11 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a-r]
 // schlaf=7,5              (Stunden, auch 7:30)
 // wasser=1500ml  oder  wasser=6   (ml werden in 250-ml-Gläser umgerechnet)
 // termin=2026-12-22;10:00;Zahnarzt     (beliebig oft)
+// stag=2026-12-20;8432                 (Schritte eines vergangenen Tages, beliebig oft)
+// wtag=2026-12-20;1500                 (Wasser eines vergangenen Tages in ml, beliebig oft)
+const num = v => parseFloat(String(v).replace(/[\s\u00a0\u202f]/g, '').replace(/[a-zäöü]+$/i, '').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(',', '.'));
 function parseShortcut(text) {
-  const out = { date: null, steps: null, sleep: null, water: null, events: [] };
+  const out = { date: null, steps: null, sleep: null, water: null, events: [], days: {} };
   if (!/PLANER/i.test(text)) throw new Error('Das sieht nicht nach Daten vom Planer-Kurzbefehl aus (es fehlt das Wort PLANER).');
   for (const raw of text.split(/\n|\|/)) {
     const m = raw.trim().match(/^([a-zäöüß]+)\s*[=:]\s*(.+)$/i); if (!m) continue;
@@ -147,41 +151,74 @@ function parseShortcut(text) {
     else if (k === 'termin') { const [d, t, ...title] = v.split(';'); const dk = P.FinParse.toKey((d || '').trim()); const tm = (t || '').trim().match(/^(\d{1,2}):(\d{2})/);
       const hhmm = tm ? tm[1].padStart(2, '0') + ':' + tm[2] : ''; // 00:00 liefert iOS bei ganztägigen Terminen
       if (dk && title.join(';').trim()) out.events.push({ date: dk, time: hhmm === '00:00' ? '' : hhmm, title: title.join(';').trim().slice(0, 120) }); }
+    else if (k === 'stag' || k === 'wtag') { const m2 = v.match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4})\s*[;:|]\s*(.+)$/); if (!m2) continue;
+      const dk = P.FinParse.toKey(m2[1]), n = Math.round(num(m2[2])); if (!dk || !isFinite(n) || n < 0) continue;
+      const day = out.days[dk] ||= {}; if (k === 'stag' && n < 200000) day.steps = n; if (k === 'wtag' && n < 20000) day.waterMl = n; }
   }
   return out;
 }
 P.parseShortcut = parseShortcut;
 P.applyShortcut = t => applyShortcut(t);
 async function applyShortcut(text) {
-  const r = parseShortcut(text), k = r.date || P.keyOf(new Date());
-  await P.Store.load(P.dayId(k)); const d = P.getDay(k); const done = [];
-  d.health ||= {};
-  if (r.steps != null) { d.health.steps = r.steps; done.push(`${r.steps.toLocaleString('de-DE')} Schritte`);
-    for (const h of P.S.habits) { const m = h.name.replace(/\./g, '').match(/(\d+)\s*Schritte/i); if (m && r.steps >= +m[1]) { d.hab[h.id] = true; done.push(`„${h.name}“ abgehakt`); } } }
-  if (r.sleep != null) { d.health.sleep = r.sleep; done.push(`${String(r.sleep).replace('.', ',')} Std. Schlaf`); }
-  if (r.water != null) { d.water = Math.max(d.water || 0, r.water); done.push(`${r.water} Gläser Wasser`); }
-  if (r.steps != null || r.sleep != null || r.water != null) P.saveDay(k, d);
-  if (r.events.length) { await P.Store.load('events'); const E = P.Store.cache.events || { items: [] }; let n = 0;
-    for (const e of r.events) if (!E.items.some(x => x.date === e.date && (x.time || '') === e.time && x.title === e.title)) { E.items.push({ id: P.uid(), ...e, end: '', note: '', src: 'iphone' }); n++; }
-    if (n) P.Store.save('events', E); done.push(`${n} neue Termine${r.events.length - n ? ` (${r.events.length - n} schon da)` : ''}`); }
+  const r = parseShortcut(text), today = P.keyOf(new Date()), k = r.date || today, done = [];
+  // Gesundheitswerte aller Tage liegen in einem eigenen Dokument, damit vergangene Tage keinen leeren Tagesplan bekommen
+  const H = P.clone(P.Store.cache.health && !P.Store.cache.health.deleted ? P.Store.cache.health : { days: {} }); H.days ||= {};
+  const tickHabits = (d, steps) => { const out = []; for (const h of P.S.habits) { const m = h.name.replace(/\./g, '').match(/(\d+)\s*Schritte/i); if (m && steps >= +m[1] && !d.hab[h.id]) { d.hab[h.id] = true; out.push(h.name); } } return out; };
+  // 1) Verlauf vergangener Tage
+  let hist = 0;
+  for (const [dk, v] of Object.entries(r.days)) {
+    if (dk > today) continue; const hd = H.days[dk] ||= {};
+    if (v.steps != null) hd.steps = v.steps; if (v.waterMl != null) hd.waterMl = v.waterMl; hist++;
+    const real = P.Store.cache[P.dayId(dk)]; // nur Tage, die es im Planer schon gibt, bekommen auch Häkchen
+    if (real && !real.deleted && dk !== k) { const d = P.getDay(dk); d.health = { ...(d.health || {}), ...(v.steps != null ? { steps: v.steps } : {}) };
+      if (v.waterMl != null) d.water = Math.max(d.water || 0, Math.min(30, Math.round(v.waterMl / 250))); if (v.steps != null) tickHabits(d, v.steps); P.saveDay(dk, d); }
+  }
+  if (hist) done.push(`Verlauf für ${hist} Tage`);
+  // 2) heutiger Tag (bzw. datum=)
+  if (r.steps != null || r.sleep != null || r.water != null) {
+    await P.Store.load(P.dayId(k)); const d = P.getDay(k); d.health ||= {}; const hd = H.days[k] ||= {};
+    if (r.steps != null) { d.health.steps = hd.steps = r.steps; done.push(`${r.steps.toLocaleString('de-DE')} Schritte`); tickHabits(d, r.steps).forEach(n => done.push(`„${n}“ abgehakt`)); }
+    if (r.sleep != null) { d.health.sleep = hd.sleep = r.sleep; done.push(`${String(r.sleep).replace('.', ',')} Std. Schlaf`); }
+    if (r.water != null) { d.water = Math.max(d.water || 0, r.water); hd.waterMl = Math.max(hd.waterMl || 0, r.water * 250); done.push(`${r.water} Gläser Wasser`); }
+    P.saveDay(k, d);
+  }
+  // 3) Termine: neue dazu; vom iPhone übernommene, die es im Kalender nicht mehr gibt, fallen weg (nur im übertragenen Zeitraum)
+  if (r.events.length) {
+    await P.Store.load('events'); const E = P.clone(P.Store.cache.events || { items: [] }); E.items ||= [];
+    const maxD = r.events.reduce((m, e) => e.date > m ? e.date : m, today), same = (x, e) => x.date === e.date && (x.time || '') === e.time && x.title === e.title;
+    const before = E.items.length;
+    E.items = E.items.filter(x => x.src !== 'iphone' || x.date < today || x.date > maxD || r.events.some(e => same(x, e)));
+    const removed = before - E.items.length; let n = 0;
+    for (const e of r.events) if (!E.items.some(x => same(x, e))) { E.items.push({ id: P.uid(), ...e, end: '', note: '', src: 'iphone' }); n++; }
+    if (n || removed) P.Store.save('events', E);
+    done.push(`${n} neue Termine` + (removed ? `, ${removed} entfernt/verschoben` : '') + (r.events.length - n ? ` (${r.events.length - n} unverändert)` : ''));
+  }
+  H.last = { at: new Date().toISOString(), done: done.slice(0, 8) }; P.Store.save('health', H);
   return { k, done };
 }
-const GUIDE = `<details><summary style="cursor:pointer;font-weight:700">So richtest du den Kurzbefehl ein (einmalig, ca. 10 Min.)</summary>
+P.healthFor = k => { const H = P.Store.cache.health; return H && !H.deleted && H.days ? H.days[k] || null : null; };
+P.healthLast = () => { const H = P.Store.cache.health; return H && !H.deleted ? H.last || null : null; };
+const BASE = () => esc(location.origin + location.pathname);
+const GUIDE = () => `<details><summary style="cursor:pointer;font-weight:700">Kurzbefehl einrichten oder erweitern</summary>
 <ol>
-<li>Öffne auf dem iPhone die App <b>Kurzbefehle</b> → <b>+</b> → nenne ihn „Planer-Sync“.</li>
-<li><b>Schritte:</b> Aktion <b>„Health-Beispiele suchen“</b>: Typ <i>Schritte</i>, Startdatum <i>ist heute</i>. Danach <b>„Statistik berechnen“</b> → <i>Summe</i>.</li>
-<li><b>Wasser (optional):</b> „Health-Beispiele suchen“ mit Typ <i>Wasser</i>, heute, dann „Statistik berechnen“ → <i>Summe</i> (in ml).</li>
-<li><b>Schlaf (optional):</b> „Health-Beispiele suchen“ mit Typ <i>Schlafanalyse</i>, Startdatum <i>in den letzten 1 Tagen</i>, „Statistik berechnen“ → <i>Summe</i> in Stunden.</li>
-<li>Aktion <b>„URL“</b> mit dieser Adresse (Variablen per Tippen einsetzen):<pre>${esc(location.origin + location.pathname)}?schritte=[Schritte]&wasser=[Wasser]ml&schlaf=[Schlaf]</pre></li>
-<li><b>Termine (optional):</b> „Bevorstehende Ereignisse abrufen“, „Wiederholen mit jedem“ und darin Text <code>&termin=</code>[Startdatum <i>yyyy-MM-dd</i>]<code>;</code>[Startdatum <i>HH:mm</i>]<code>;</code>[Titel]. Danach „Kombinieren“ ohne Trennzeichen und an die URL anhängen. Leerzeichen im Titel macht die Aktion „URL codieren“ sicher.</li>
-<li>Zum Schluss <b>„URLs öffnen“</b>. Der Planer öffnet sich, übernimmt die Werte und zeigt kurz an, was eingetragen wurde.</li>
-<li>Tipp: Unter <b>Automation</b> kannst du ihn täglich (z. B. 21 Uhr) laufen lassen.</li>
-</ol><p class="ts">Die Werte gehen nur von deinem iPhone in deinen Planer und werden dort verschlüsselt. Als Alternative kannst du den Text auch kopieren und hier einfügen. Die Namen der Aktionen können je nach iOS-Version leicht abweichen.</p></details>`;
+<li><b>Schritte heute:</b> „Health-Messungen suchen“ → Typ <i>Schritte</i>, Startdatum <i>ist heute</i> → „Statistik berechnen“ <i>Summe</i>.</li>
+<li><b>Wasser heute:</b> genauso mit Typ <i>Wasser</i> → <i>Summe</i> (ml).</li>
+<li><b>Verlauf (Schritte der letzten Tage):</b> „Health-Messungen suchen“ → Typ <i>Schritte</i>, Startdatum <i>innerhalb der letzten 30 Tage</i>, <b>Gruppieren nach: Tag</b>. Dann „Mit jedem Objekt wiederholen“, darin „Datum formatieren“ (<i>Wiederholungsobjekt → Startdatum</i>, Eigene <code>yyyy-MM-dd</code>) und „Text“: <code>stag=</code>[Formatiertes Datum]<code>;</code>[Wiederholungsobjekt → <i>Wert</i>]. Nach „Wiederholung beenden“: „Text kombinieren“ mit Eigene <code>&amp;</code>. Für einmalig mehr Verlauf einfach „letzte 365 Tage“ wählen.</li>
+<li><b>Termine:</b> „Kalenderereignisse suchen“, Startdatum <i>innerhalb der nächsten 30 Tage</i>, <b>Sortieren nach: Startdatum, Älteste zuerst</b>, Limit 50. In der Wiederholung: zwei „Datum formatieren“ (<code>yyyy-MM-dd</code> und <code>HH:mm</code>), „URL codieren“ von [Datum]<code>;</code>[Uhrzeit]<code>;</code>[Titel], „Text“ <code>termin=</code>[codierte URL]. Danach „Text kombinieren“ mit <code>&amp;</code>.</li>
+<li><b>Link</b> („Text“), mit <b>#</b> statt ?, damit die Werte nie an einen Server gehen:<pre>${BASE()}#schritte=[Summe]&amp;wasser=[Summe]ml&amp;[Verlauf]&amp;[Termine]</pre> → „URLs öffnen“.</li>
+<li>Automatisch: Kurzbefehle → <b>Automation</b> → Tageszeit (z. B. 23:30) → Sofort ausführen.</li>
+</ol><p class="ts">Vom iPhone übernommene Termine werden bei jedem Sync aktualisiert: verschobene oder gelöschte verschwinden, deine eigenen Planer-Termine bleiben. Die Namen der Aktionen können je nach iOS-Version leicht abweichen.</p></details>`;
 P.shortcutDialog = (prefill = '') => {
-  P.openDlg(`<h3>Vom iPhone übernehmen</h3><div class="sc"><label class="fld">Text vom Kurzbefehl hier einfügen<textarea name="t" rows="5" placeholder="PLANER&#10;schritte=8432&#10;wasser=1500ml&#10;schlaf=7,5">${esc(prefill)}</textarea></label><div class="err" id="scerr" role="alert"></div>${GUIDE}</div>`,
-    v => { try { parseShortcut(v.t); } catch (e) { $('#scerr').textContent = e.message; return false; }
-      applyShortcut(v.t).then(r => { P.sel = r.k; P.loadWeek().then(() => { P.render(); P.banner('Übernommen: ' + (r.done.join(', ') || 'keine neuen Werte')); setTimeout(() => $('#banner').classList.remove('on'), 6000); }); }); });
-  const sb = $('#f .btn.pri'); if (sb) sb.textContent = 'Übernehmen';
+  const L = P.healthLast(), when = L ? new Date(L.at) : null;
+  P.openDlg(`<h3>iPhone-Kurzbefehl</h3><div class="sc">
+    <div class="okline ${L ? 'ok' : 'bad'}" style="margin-bottom:12px">${L ? `Letzter Sync: ${esc(when.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' }))}, ${esc(when.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr<br><span style="font-weight:500">${esc(L.done.join(' · ') || 'keine neuen Werte')}</span>` : 'Noch kein Sync vom iPhone angekommen.'}</div>
+    ${GUIDE()}
+    <details ${prefill ? 'open' : ''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Werte von Hand einfügen (Notlösung)</summary>
+      <label class="fld" style="margin-top:8px">Text vom Kurzbefehl<textarea name="t" rows="4" placeholder="Beispiel: PLANER schritte=8432">${esc(prefill)}</textarea></label><div class="err" id="scerr" role="alert"></div></details></div>`,
+    v => { if (!v.t || !v.t.trim()) return; try { const r0 = parseShortcut(/PLANER/i.test(v.t) ? v.t : 'PLANER\n' + v.t);
+        if (r0.steps == null && r0.sleep == null && r0.water == null && !r0.events.length && !Object.keys(r0.days).length) throw new Error('Darin stehen keine Werte (z. B. schritte=8432).'); } catch (e) { $('#scerr').textContent = e.message; return false; }
+      applyShortcut(/PLANER/i.test(v.t) ? v.t : 'PLANER\n' + v.t).then(r => { P.sel = r.k; P.loadWeek().then(() => { P.render(); P.banner('Übernommen: ' + (r.done.join(', ') || 'keine neuen Werte')); setTimeout(() => $('#banner').classList.remove('on'), 6000); }); }); });
+  const sb = $('#f .btn.pri'); if (sb) sb.textContent = prefill ? 'Übernehmen' : 'Fertig';
 };
 // ⌘V / Strg+V irgendwo auf der Seite (außer in Eingabefeldern)
 document.addEventListener('paste', e => { if (e.target.closest?.('input,textarea,[contenteditable]')) return; const t = e.clipboardData?.getData('text') || ''; if (/^\s*PLANER/i.test(t)) { e.preventDefault(); P.shortcutDialog(t); } });
