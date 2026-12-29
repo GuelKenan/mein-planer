@@ -230,33 +230,56 @@ function classify(x, kind) {
   return { t: l, y: y ? +y : null, d: d.replace(/\s*\((18|19|20)\d\d([–-]((19|20)\d\d)?)?\)\s*$/, '') };
 }
 P.mdClassify = classify;
+const WD_API = 'https://www.wikidata.org/w/api.php?format=json&origin=*&uselang=de&';
+const WD_TYPES = { film: 'P31=Q11424|P31=Q202866|P31=Q93204|P31=Q24869|P31=Q506240', serie: 'P31=Q5398426|P31=Q1259759|P31=Q63952888|P31=Q526877|P31=Q117467246' };
+let wdPauseUntil = 0; // Wikimedia begrenzt anonyme Anfragen (einige hundert pro Stunde); bei 429 kurz pausieren
+async function wdGet(params, signal) {
+  const r = await fetch(WD_API + params, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (r.status === 429) { wdPauseUntil = Date.now() + Math.min(300, +(r.headers.get('retry-after') || 60)) * 1000; throw Object.assign(new Error('busy'), { pause: true }); }
+  const j = await r.json(); if (j.error) throw Object.assign(new Error(j.error.code || 'wikidata'), { pause: /busy|ratelimit/i.test(j.error.code || '') });
+  return j;
+}
+const words = q => q.toLowerCase().split(/[\s\-–:,.!?']+/).filter(Boolean);
+const cleanD = d => d.replace(/\s*\((18|19|20)\d\d([–-]((19|20)\d\d)?)?\)\s*$/, '');
 async function wikidata(q, kind) {
   const key = kind + '|' + q.toLowerCase(); if (sugCache.has(key)) return sugCache.get(key);
-  sugAbort?.abort(); sugAbort = new AbortController();
-  const url = 'https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&type=item&language=de&uselang=de&limit=40&search=' + encodeURIComponent(q);
-  const r = await fetch(url, { signal: sugAbort.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }); const j = await r.json();
-  const seen = new Set(), out = [];
-  for (const x of j.search || []) { const c = classify(x, kind); if (!c) continue; const k2 = (c.t + c.y).toLowerCase(); if (seen.has(k2)) continue; seen.add(k2); out.push(c); if (out.length >= 8) break; }
+  if (Date.now() < wdPauseUntil) throw Object.assign(new Error('busy'), { pause: true });
+  sugAbort?.abort(); sugAbort = new AbortController(); const sig = sugAbort.signal;
+  const qw = words(q), fits = l => { const lw = words(l); return qw.every(w => lw.some(x => x.startsWith(w))); };
+  const seen = new Set(), out = [], push = c => { const k2 = (c.t + '|' + (c.y || '')).toLowerCase(); if (!seen.has(k2) && out.length < 8) { seen.add(k2); out.push(c); } };
+  // 1) Suche nur unter Filmen bzw. Serien – findet schon nach wenigen Buchstaben
+  const b = await wdGet('action=query&generator=search&gsrnamespace=0&gsrlimit=15&prop=entityterms&wbetterms=label|description&wbetlanguage=de&gsrsearch=' +
+    encodeURIComponent(qw.map(w => w + '*').join(' ') + ' haswbstatement:' + WD_TYPES[kind]), sig);
+  const hits = Object.values(b.query?.pages || {}).sort((x, y) => x.index - y.index).map(pg => ({ l: pg.entityterms?.label?.[0], d: pg.entityterms?.description?.[0] || '' })).filter(h => h.l && !h.l.includes('/') && fits(h.l));
+  // Titel, die mit dem Getippten anfangen, zuerst
+  hits.sort((x, y) => (y.l.toLowerCase().startsWith(q.toLowerCase()) ? 1 : 0) - (x.l.toLowerCase().startsWith(q.toLowerCase()) ? 1 : 0));
+  for (const h of hits) { const y = (h.d.match(/\b(18[89]\d|19\d\d|20\d\d)\b/) || [])[1]; push({ t: h.l, y: y ? +y : null, d: cleanD(h.d) }); }
+  // 2) nur wenn das zu wenig war (z. B. „der pa“): Titelanfang-Suche als Ergänzung
+  if (out.length < 3) { try { const a = await wdGet('action=wbsearchentities&type=item&language=de&limit=40&search=' + encodeURIComponent(q), sig);
+    const extra = []; for (const x of a.search || []) { const c = classify(x, kind); if (c) extra.push(c); } const had = out.splice(0); seen.clear(); extra.forEach(push); had.forEach(push); }
+    catch (e) { if (e.name === 'AbortError') throw e; } }
   sugCache.set(key, out); return out;
 }
 const item = (x, i) => `<li role="option" id="mds${i}" data-sug="${i}" aria-selected="false"><b>${esc(x.t)}</b><span class="yy">${x.y || ''}</span>${x.d ? `<small>${esc(x.d)}</small>` : x.own ? `<small>${x.kind === 'serie' ? 'Schon im Serienregal' : 'Schon im Filmregal'}</small>` : ''}</li>`;
-function drawSug(local, remote, loading) {
+function drawSug(local, remote, loading, note = '') {
   const ul = $('#mdsug'), inp = $('#mdadd input[name=t]'); if (!ul) return;
   sugItems = [...local.map(x => ({ ...x, own: true })), ...remote]; sugIdx = -1;
-  if (!sugItems.length && !loading) { ul.hidden = true; inp?.setAttribute('aria-expanded', 'false'); return; }
+  if (!sugItems.length && !loading && !note) { ul.hidden = true; inp?.setAttribute('aria-expanded', 'false'); return; }
   ul.innerHTML = local.map((x, i) => item({ ...x, own: true }, i)).join('') + (remote.length && local.length ? '<li class="hd" role="presentation">Vorschläge</li>' : '') +
-    remote.map((x, i) => item(x, i + local.length)).join('') + (loading ? '<li class="hd" role="presentation">Suche …</li>' : '');
+    remote.map((x, i) => item(x, i + local.length)).join('') + (loading ? '<li class="hd" role="presentation">Suche …</li>' : '') + (note ? `<li class="hd" role="presentation">${esc(note)}</li>` : '') +
+    (!loading && !note && remote.length === 0 && local.length && $('#mdadd input[name=t]')?.value.trim().length >= 3 && sugOn() ? '<li class="hd" role="presentation">Keine weiteren Treffer – tipp weiter oder füg den Titel so hinzu.</li>' : '');
   ul.hidden = false; inp?.setAttribute('aria-expanded', 'true');
 }
 function hideSug() { const ul = $('#mdsug'); if (ul) ul.hidden = true; $('#mdadd input[name=t]')?.setAttribute('aria-expanded', 'false'); sugItems = []; sugIdx = -1; }
 function suggest(q) {
   q = q.trim(); clearTimeout(sugTimer); if (q.length < 2) { hideSug(); return; }
+  const remoteOk = q.length >= 3;
   const M = doc('media', { items: [] }), ql = q.toLowerCase();
   const local = M.items.filter(i => i.t.toLowerCase().includes(ql)).slice(0, 3).map(i => ({ t: i.t, y: i.y, kind: i.kind }));
-  if (!sugOn()) { drawSug(local, [], false); return; }
+  if (!sugOn() || !remoteOk) { drawSug(local, [], false); return; }
   drawSug(local, [], true);
   sugTimer = setTimeout(async () => { try { const r = await wikidata(q, md.kind); if ($('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, r.filter(x => !local.some(l => l.t.toLowerCase() === x.t.toLowerCase() && (l.y || 0) === (x.y || 0))), false); }
-    catch (e) { if (e.name !== 'AbortError' && $('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, [], false); } }, 250);
+    catch (e) { if (e.name !== 'AbortError' && $('#mdadd input[name=t]')?.value.trim() === q) drawSug(local, [], false, e.pause ? 'Wikidata bremst gerade (zu viele Anfragen). Gleich wieder – eintippen geht trotzdem.' : 'Keine Verbindung zu Wikidata – eintippen geht trotzdem.'); } }, 400);
 }
 function addTitle(t, y) {
   const M = doc('media', { items: [] }); t = t.trim(); if (!t) return false;
